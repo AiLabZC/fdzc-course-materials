@@ -39,7 +39,7 @@ jobs:
           head_sha = os.environ["HEAD_SHA"]
 
           result = subprocess.run(
-              ["git", "-c", "core.quotepath=false", "diff", "--name-only", "--diff-filter=ACMR", f"{base_sha}...{head_sha}"],
+              ["git", "-c", "core.quotepath=false", "diff", "--name-only", "--diff-filter=ACMRD", f"{base_sha}...{head_sha}"],
               capture_output=True,
               text=True,
               check=True,
@@ -55,12 +55,14 @@ jobs:
 
           for path in changed_paths:
               if "/" not in path:
-                  if path not in ALLOWED_ROOT_FILES:
+                  if os.path.exists(path) and path not in ALLOWED_ROOT_FILES:
                       errors.append(f"根目录不允许直接新增/修改课程文件：`{path}`（请放入 `系名_课程名_任课老师/` 文件夹内）")
                   continue
 
               top_dir = path.split("/", 1)[0]
               if top_dir in ALLOWED_ROOT_DIRS or top_dir in checked_dirs:
+                  continue
+              if not os.path.isdir(top_dir):
                   continue
               checked_dirs.add(top_dir)
 
@@ -69,6 +71,25 @@ jobs:
                   errors.append(
                       f"文件夹命名不符合规范：`{top_dir}` -> 必须为 `系名_课程名_任课老师`（英文下划线分隔，三部分均非空且无首尾空格）"
                   )
+                  continue
+
+              if os.path.isdir(top_dir):
+                  entries = os.listdir(top_dir)
+                  readme_files = [
+                      name for name in entries
+                      if name.lower() == "readme.md" and os.path.isfile(os.path.join(top_dir, name))
+                  ]
+                  if not readme_files:
+                      errors.append(f"文件夹 `{top_dir}` 缺少 `README.md` 说明文件")
+                  else:
+                      has_content = False
+                      for name in readme_files:
+                          with open(os.path.join(top_dir, name), "r", encoding="utf-8", errors="ignore") as f:
+                              if f.read().strip():
+                                  has_content = True
+                                  break
+                      if not has_content:
+                          errors.append(f"文件夹 `{top_dir}` 中的 `{readme_files[0]}` 内容为空，请补充课程资料说明")
 
           if errors:
               print("PR 目录检查未通过：\n")
